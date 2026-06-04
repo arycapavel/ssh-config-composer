@@ -1,0 +1,14 @@
+# Manifest for ssh-config-build.
+# Fragments are merged in the order listed below; the first block
+# that declares a Host pattern owns that pattern.
+
+[output]
+header = "composed by ssh-config-build - edit the fragments, not this file"
+
+[[fragment]]
+name = "base"
+path = "../fragments/00-base.conf"
+
+[[fragment]]
+name = "work"
+path = "../fragments/10-work.conf"
