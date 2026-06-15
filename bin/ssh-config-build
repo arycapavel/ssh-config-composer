@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+
+# shellcheck source=lib/sshconf.sh
+. "$ROOT_DIR/lib/sshconf.sh"
+
+usage() {
+  cat <<'USAGE'
+usage: ssh-config-build [options]
+
+Compose one ssh client config from ordered TOML fragments.
+
+  --config PATH   manifest to read (default: config/compose.toml)
+  --output PATH   write the merged config to PATH
+  --check         parse the manifest and report, write nothing
+  --list          print the resolved fragment order
+  -h, --help      print this message
+USAGE
+}
+
+main() {
+  local config="$ROOT_DIR/config/compose.toml"
+  local output=""
+  local mode="render"
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --config)
+        [ "$#" -ge 2 ] || die "missing value for --config"
+        config="$2"
+        shift 2
+        ;;
+      --output)
+        [ "$#" -ge 2 ] || die "missing value for --output"
+        output="$2"
+        shift 2
+        ;;
+      --check)
+        mode="check"
+        shift
+        ;;
+      --list)
+        mode="list"
+        shift
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+
+  [ -f "$config" ] || die "manifest not found: $config"
+
+  local base
+  local header
+  base=$(dirname -- "$config")
+  header=$(toml_output_value "$config" header)
+  [ -n "$header" ] || header="composed by ssh-config-build"
+
+  local -a names=()
+  local -a paths=()
+  local name
+  local path
+  while IFS='|' read -r name path; do
+    [ -n "$name" ] || continue
+    names+=("$name")
+    paths+=("$(resolve_path "$base" "$path")")
+  done < <(toml_fragments "$config")
+
+  [ "${#paths[@]}" -gt 0 ] || die "manifest lists no fragments"
+
+  local i
+  for i in "${!paths[@]}"; do
+    [ -f "${paths[$i]}" ] || die "missing fragment: ${names[$i]} (${paths[$i]})"
+  done
+
+  if [ "$mode" = "list" ]; then
+    for i in "${!paths[@]}"; do
+      printf '%2d  %-14s %s\n' "$((i + 1))" "${names[$i]}" "${paths[$i]}"
+    done
+    return 0
+  fi
+
+  local rendered
+  rendered=$(render_config "$header" "${paths[@]}")
+
+  if [ "$mode" = "check" ]; then
+    printf 'fragments: %d\n' "${#paths[@]}"
+    printf 'host blocks: %s\n' "$(printf '%s\n' "$rendered" | count_hosts)"
+    return 0
+  fi
+
+  if [ -n "$output" ]; then
+    mkdir -p -- "$(dirname -- "$output")"
+    printf '%s\n' "$rendered" >"$output"
+    printf 'wrote %s\n' "$output" >&2
+  else
+    printf '%s\n' "$rendered"
+  fi
+}
+
+main "$@"
