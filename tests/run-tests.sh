@@ -66,6 +66,10 @@ check "duplicate host is shadowed" \
   "0" \
   "$(printf '%s\n' "$merged" | grep -c 'Port 2200' || true)"
 
+check "comment lines are dropped" \
+  "0" \
+  "$(printf '%s\n' "$merged" | grep -c '^# alpha lives here' || true)"
+
 check "list mode names the fragments" \
   "alpha,beta" \
   "$("$BUILD" --config "$WORK/manifest.toml" --list | awk '{print $2}' | tr '\n' ',' | sed 's/,$//')"
